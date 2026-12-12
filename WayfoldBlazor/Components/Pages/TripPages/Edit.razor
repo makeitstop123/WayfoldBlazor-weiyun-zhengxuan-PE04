@@ -1,0 +1,134 @@
+@page "/trips/edit"
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@* Require the user to sign in before opening this page. *@
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Edit Trip</PageTitle>
+
+<h1>Edit Trip</h1>
+<hr />
+
+@if (Trip is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            @* Clicking Save runs UpdateTrip after the form passes validation. *@
+            <EditForm method="post" Model="Trip" OnValidSubmit="UpdateTrip" FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                <div class="mb-3">
+                    <label for="title" class="form-label">Title</label>
+                    <InputText id="title" @bind-Value="Trip.Title" class="form-control" />
+                    <ValidationMessage For="() => Trip.Title" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="destination" class="form-label">Destination</label>
+                    <InputText id="destination" @bind-Value="Trip.Destination" class="form-control" />
+                    <ValidationMessage For="() => Trip.Destination" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="startdate" class="form-label">Start date</label>
+                    <InputDate id="startdate" @bind-Value="Trip.StartDate" class="form-control" />
+                    <ValidationMessage For="() => Trip.StartDate" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="enddate" class="form-label">End date</label>
+                    <InputDate id="enddate" @bind-Value="Trip.EndDate" class="form-control" />
+                    <ValidationMessage For="() => Trip.EndDate" class="text-danger" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<a href="/trips">Back to List</a>
+
+@code {
+    // Read the trip ID from the address, for example /trips/edit?id=2.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // When the user clicks Save, this holds the values from the form.
+    [SupplyParameterFromForm]
+    private Trip? Trip { get; set; }
+
+    // This is the account ID of the person who is signed in.
+    private string? currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Read the "userId" claim you added during registration.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Find the requested trip only if this account owns it.
+        var savedTrip = await context.Trip.FirstOrDefaultAsync(
+            trip => trip.Id == Id && trip.UserId == currentUserId);
+
+        if (savedTrip is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // On the first visit, fill the boxes with the saved trip.
+        // On submit, keep the new values the user typed.
+        Trip ??= savedTrip;
+    }
+
+    private async Task UpdateTrip()
+    {
+        if (Trip is null || string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Check the owner again when saving. Update only the four form fields.
+        var rowsUpdated = await context.Trip
+            .Where(trip => trip.Id == Id && trip.UserId == currentUserId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(trip => trip.Title, Trip.Title)
+                .SetProperty(trip => trip.Destination, Trip.Destination)
+                .SetProperty(trip => trip.StartDate, Trip.StartDate)
+                .SetProperty(trip => trip.EndDate, Trip.EndDate));
+
+        if (rowsUpdated == 0)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo("/trips");
+    }
+}

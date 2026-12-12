@@ -1,0 +1,176 @@
+@page "/days/edit"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit Day</PageTitle>
+
+<h1>Edit Day</h1>
+
+@if (Day is null)
+{
+    <p><em>Loading day...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="Day" OnValidSubmit="UpdateDay"
+                      FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                @if (formError is not null)
+                {
+                    <p class="text-danger" role="alert">@formError</p>
+                }
+
+                <div class="mb-3">
+                    <label for="tripid" class="form-label">Trip</label>
+                    <InputSelect id="tripid" @bind-Value="Day.TripId" class="form-select">
+                        @foreach (var trip in myTrips)
+                        {
+                            <option value="@trip.Id">@trip.Title</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="mb-3">
+                    <label for="daynumber" class="form-label">Day number</label>
+                    <InputNumber id="daynumber" @bind-Value="Day.DayNumber" class="form-control" />
+                    <ValidationMessage For="() => Day.DayNumber" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="daydate" class="form-label">Date</label>
+                    <InputDate id="daydate" @bind-Value="Day.DayDate" class="form-control" />
+                    <ValidationMessage For="() => Day.DayDate" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="notes" class="form-label">Notes</label>
+                    <InputText id="notes" @bind-Value="Day.Notes" class="form-control" />
+                    <ValidationMessage For="() => Day.Notes" class="text-danger" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<a href="/days">Back to List</a>
+
+@code {
+    // For /days/edit?id=2, this is the ID of the day being edited.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // Holds the values submitted by the form.
+    [SupplyParameterFromForm]
+    private Day? Day { get; set; }
+
+    private string? currentUserId;
+    private string? formError;
+    private List<Trip> myTrips = new();
+
+    // Use the same ownership rule for opening the form and saving changes.
+    private Task<Day?> FindMyDay(ApplicationDbContext context)
+    {
+        return (
+            from savedDay in context.Day
+            join trip in context.Trip on savedDay.TripId equals trip.Id
+            where savedDay.Id == Id && trip.UserId == currentUserId
+            select savedDay
+        ).FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+        var savedDay = await FindMyDay(context);
+
+        if (savedDay is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Fill the boxes on the first visit. On submit, keep the user's edits.
+        Day ??= savedDay;
+
+        // Supply the Trip dropdown with this account's trips.
+        myTrips = await context.Trip
+            .Where(trip => trip.UserId == currentUserId)
+            .OrderBy(trip => trip.Title)
+            .ToListAsync();
+    }
+
+    private async Task UpdateDay()
+    {
+        if (Day is null || string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Check that this account still owns the day being edited.
+        var savedDay = await FindMyDay(context);
+        if (savedDay is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Also check the selected trip in case the user moved the day.
+        var ownsSelectedTrip = await context.Trip.AnyAsync(
+            trip => trip.Id == Day.TripId && trip.UserId == currentUserId);
+
+        if (!ownsSelectedTrip)
+        {
+            formError = "Choose one of your own trips.";
+            return;
+        }
+
+        // Copy the editable values onto the database row we checked.
+        savedDay.TripId = Day.TripId;
+        savedDay.DayNumber = Day.DayNumber;
+        savedDay.DayDate = Day.DayDate;
+        savedDay.Notes = Day.Notes;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await FindMyDay(context) is null)
+            {
+                NavigationManager.NotFound();
+                return;
+            }
+
+            throw;
+        }
+
+        NavigationManager.NavigateTo("/days");
+    }
+}

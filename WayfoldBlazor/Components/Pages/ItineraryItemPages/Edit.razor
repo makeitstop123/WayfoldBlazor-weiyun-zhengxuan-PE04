@@ -1,0 +1,205 @@
+@page "/itineraryitems/edit"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit Activity</PageTitle>
+
+<h1>Edit Activity</h1>
+
+@if (ItineraryItem is null)
+{
+    <p><em>Loading activity...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="ItineraryItem" OnValidSubmit="UpdateItineraryItem"
+                      FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                @if (formError is not null)
+                {
+                    <p class="text-danger" role="alert">@formError</p>
+                }
+
+                <div class="mb-3">
+                    <label for="dayid" class="form-label">Trip and day</label>
+                    <InputSelect id="dayid" @bind-Value="ItineraryItem.DayId" class="form-select">
+                        @foreach (var day in dayOptions)
+                        {
+                            <option value="@day.Id">@day.TripTitle — Day @day.DayNumber</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="mb-3">
+                    <label for="placeid" class="form-label">Place</label>
+                    <InputSelect id="placeid" @bind-Value="ItineraryItem.PlaceId" class="form-select">
+                        @foreach (var place in places)
+                        {
+                            <option value="@place.Id">@place.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="mb-3">
+                    <label for="starttime" class="form-label">Start time</label>
+                    <InputDate id="starttime" Type="InputDateType.Time"
+                               @bind-Value="ItineraryItem.StartTime" class="form-control" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="endtime" class="form-label">End time</label>
+                    <InputDate id="endtime" Type="InputDateType.Time"
+                               @bind-Value="ItineraryItem.EndTime" class="form-control" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <InputText id="description" @bind-Value="ItineraryItem.Description"
+                               class="form-control" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<a href="/itineraryitems">Back to List</a>
+
+@code {
+    // The address tells us which activity the user wants to edit.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // On Save, this holds the values entered in the form.
+    [SupplyParameterFromForm]
+    private ItineraryItem? ItineraryItem { get; set; }
+
+    private string? currentUserId;
+    private string? formError;
+    private List<Place> places = new();
+    private List<DayOption> dayOptions = new();
+
+    // One dropdown choice, for example "Nagano — Day 1".
+    private sealed record DayOption(int Id, string? TripTitle, int DayNumber);
+
+    // Reuse the same owner check when opening the page and when saving.
+    private Task<ItineraryItem?> FindMyActivity(ApplicationDbContext context)
+    {
+        return (
+            from activity in context.ItineraryItem
+            join day in context.Day on activity.DayId equals day.Id
+            join trip in context.Trip on day.TripId equals trip.Id
+            where activity.Id == Id && trip.UserId == currentUserId
+            select activity
+        ).FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+        var savedActivity = await FindMyActivity(context);
+
+        if (savedActivity is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Fill the form on the first visit. On submit, keep the person's edits.
+        ItineraryItem ??= savedActivity;
+
+        // Each day choice must belong to one of this user's trips.
+        dayOptions = await (
+            from day in context.Day
+            join trip in context.Trip on day.TripId equals trip.Id
+            where trip.UserId == currentUserId
+            orderby trip.Title, day.DayNumber
+            select new DayOption(day.Id, trip.Title, day.DayNumber)
+        ).ToListAsync();
+
+        places = await context.Places.OrderBy(place => place.Name).ToListAsync();
+    }
+
+    private async Task UpdateItineraryItem()
+    {
+        if (ItineraryItem is null || string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Check that the user owns the activity they are trying to change.
+        var savedActivity = await FindMyActivity(context);
+        if (savedActivity is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Also check the destination day in case the user moved the activity.
+        var dayAllowed = await context.Day.AnyAsync(day =>
+            day.Id == ItineraryItem.DayId &&
+            context.Trip.Any(trip =>
+                trip.Id == day.TripId && trip.UserId == currentUserId));
+
+        if (!dayAllowed)
+        {
+            formError = "Choose a day from one of your trips.";
+            return;
+        }
+
+        if (!await context.Places.AnyAsync(place => place.Id == ItineraryItem.PlaceId))
+        {
+            formError = "Choose an existing place.";
+            return;
+        }
+
+        // Copy the editable values onto the activity we checked above.
+        savedActivity.DayId = ItineraryItem.DayId;
+        savedActivity.PlaceId = ItineraryItem.PlaceId;
+        savedActivity.StartTime = ItineraryItem.StartTime;
+        savedActivity.EndTime = ItineraryItem.EndTime;
+        savedActivity.Description = ItineraryItem.Description;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await FindMyActivity(context) is null)
+            {
+                NavigationManager.NotFound();
+                return;
+            }
+
+            throw;
+        }
+
+        NavigationManager.NavigateTo("/itineraryitems");
+    }
+}

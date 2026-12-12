@@ -1,0 +1,164 @@
+@page "/expenses/edit"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit expense</PageTitle>
+
+@if (trip is null || Expense is null)
+{
+    <p>Loading expense...</p>
+}
+else
+{
+    <h1>Edit expense for @trip.Title</h1>
+
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post"
+                      action="@($"/expenses/edit?id={Id}")"
+                      Model="Expense"
+                      OnValidSubmit="UpdateExpense"
+                      FormName="edit"
+                      Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                <div class="mb-3">
+                    <label for="amount" class="form-label">Amount</label>
+                    <InputNumber id="amount" @bind-Value="Expense.Amount"
+                                 class="form-control" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="category" class="form-label">Category</label>
+                    <InputText id="category" @bind-Value="Expense.Category"
+                               class="form-control" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="activity" class="form-label">Activity (optional)</label>
+                    <InputSelect id="activity" @bind-Value="Expense.ItineraryItemId"
+                                 class="form-select">
+                        <option value="">General trip expense</option>
+                        @foreach (var activity in activities)
+                        {
+                            <option value="@activity.Id">@activity.Description</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                @if (saveError is not null)
+                {
+                    <p class="text-danger" role="alert">@saveError</p>
+                }
+
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<a href="/expenses">Back to my expenses</a>
+
+@code {
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    [SupplyParameterFromForm]
+    private Expense? Expense { get; set; }
+
+    private Trip? trip;
+    private List<ItineraryItem> activities = new();
+    private string? saveError;
+
+    // Both opening and saving use this same ownership check.
+    private async Task<Expense?> FindMyExpense(ApplicationDbContext context)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            return null;
+        }
+
+        return await context.Expense.FirstOrDefaultAsync(expense =>
+            expense.Id == Id &&
+            context.Trip.Any(t => t.Id == expense.TripId && t.UserId == userId));
+    }
+
+    private IQueryable<ItineraryItem> ActivitiesForTrip(
+        ApplicationDbContext context, int tripId)
+    {
+        return context.ItineraryItem.Where(activity =>
+            context.Day.Any(day => day.Id == activity.DayId && day.TripId == tripId));
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        var savedExpense = await FindMyExpense(context);
+
+        if (savedExpense is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // On first opening, fill in the form with the saved values.
+        // On submission, keep the values the user just entered.
+        Expense ??= savedExpense;
+
+        trip = await context.Trip.FirstAsync(t => t.Id == savedExpense.TripId);
+        activities = await ActivitiesForTrip(context, savedExpense.TripId)
+            .OrderBy(activity => activity.Description)
+            .ToListAsync();
+    }
+
+    private async Task UpdateExpense()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Check ownership again before changing the database row.
+        var savedExpense = await FindMyExpense(context);
+        if (savedExpense is null || Expense is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        if (Expense.ItineraryItemId is int activityId &&
+            !await ActivitiesForTrip(context, savedExpense.TripId)
+                .AnyAsync(activity => activity.Id == activityId))
+        {
+            saveError = "Choose an activity belonging to this trip.";
+            return;
+        }
+
+        // Only these three fields can change. The trip comes from the database.
+        savedExpense.Amount = Expense.Amount;
+        savedExpense.Category = Expense.Category;
+        savedExpense.ItineraryItemId = Expense.ItineraryItemId;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            saveError = "This expense changed or was removed. Return to My expenses and reopen it.";
+            return;
+        }
+
+        NavigationManager.NavigateTo("/expenses");
+    }
+}

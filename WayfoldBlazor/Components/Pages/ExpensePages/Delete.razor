@@ -1,0 +1,104 @@
+@page "/expenses/delete"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Delete expense</PageTitle>
+
+<h1>Delete expense</h1>
+
+@if (expense is null)
+{
+    <p>Loading expense...</p>
+}
+else
+{
+    <p>
+        Delete this <strong>@expense.Category</strong> expense
+        for <strong>@expense.Amount.ToString("0.00")</strong>?
+    </p>
+
+    <EditForm method="post"
+              action="@($"/expenses/delete?id={Id}")"
+              Model="expense"
+              OnValidSubmit="DeleteExpense"
+              FormName="delete"
+              Enhance>
+        <button type="submit" class="btn btn-danger">Delete expense</button>
+        <a href="/expenses" class="ms-2">Cancel</a>
+    </EditForm>
+}
+
+@code {
+    private Expense? expense;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // Find this expense only when its trip belongs to the signed-in account.
+    private IQueryable<Expense> MyExpense(ApplicationDbContext context, string userId)
+    {
+        return context.Expense.Where(item =>
+            item.Id == Id &&
+            context.Trip.Any(trip =>
+                trip.Id == item.TripId && trip.UserId == userId));
+    }
+
+    private async Task<string?> GetUserId()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        return authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        expense = null;
+        var userId = await GetUserId();
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+        expense = await MyExpense(context, userId).AsNoTracking().FirstOrDefaultAsync();
+
+        if (expense is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteExpense()
+    {
+        var userId = await GetUserId();
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // SQL Server checks ownership in the delete operation itself.
+        var rowsDeleted = await MyExpense(context, userId).ExecuteDeleteAsync();
+
+        if (rowsDeleted == 0)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo("/expenses");
+    }
+}

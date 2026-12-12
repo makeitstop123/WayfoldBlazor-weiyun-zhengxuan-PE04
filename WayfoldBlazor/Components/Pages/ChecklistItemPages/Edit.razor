@@ -1,0 +1,103 @@
+@page "/checklistitems/edit"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit</PageTitle>
+
+<h1>Edit</h1>
+
+<h2>ChecklistItem</h2>
+<hr />
+@if (ChecklistItem is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="ChecklistItem" OnValidSubmit="UpdateChecklistItem" FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary role="alert"/>
+                <input type="hidden" name="ChecklistItem.Id" value="@ChecklistItem.Id" />
+                <div class="mb-3">
+                    <label for="tripid" class="form-label">TripId:</label>
+                    <InputNumber id="tripid" @bind-Value="ChecklistItem.TripId" class="form-control" />
+                    <ValidationMessage For="() => ChecklistItem.TripId" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="task" class="form-label">Task:</label>
+                    <InputText id="task" @bind-Value="ChecklistItem.Task" class="form-control" />
+                    <ValidationMessage For="() => ChecklistItem.Task" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="isdone" class="form-label">IsDone:</label>
+                    <InputCheckbox id="isdone" @bind-Value="ChecklistItem.IsDone" class="form-check-input" />
+                    <ValidationMessage For="() => ChecklistItem.IsDone" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div>
+    <a href="/checklistitems">Back to List</a>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    [SupplyParameterFromForm]
+    private ChecklistItem? ChecklistItem { get; set; }
+
+    [PersistentState]
+    public ChecklistItem? ChecklistItemState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        ChecklistItem ??= ChecklistItemState ??= await context.ChecklistItem.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (ChecklistItem is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    // To protect from overposting attacks, enable the specific properties you want to bind to.
+    // For more information, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
+    private async Task UpdateChecklistItem()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Attach(ChecklistItem!).State = EntityState.Modified;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (!ChecklistItemExists(ChecklistItem!.Id))
+            {
+                NavigationManager.NotFound();
+                return;
+            }
+            else
+            {
+                throw;
+            }
+        }
+
+        NavigationManager.NavigateTo("/checklistitems");
+    }
+
+    private bool ChecklistItemExists(int id)
+    {
+        using var context = DbFactory.CreateDbContext();
+        return context.ChecklistItem.Any(e => e.Id == id);
+    }
+}

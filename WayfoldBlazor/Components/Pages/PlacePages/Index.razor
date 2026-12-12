@@ -1,0 +1,40 @@
+@page "/places"
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Index</PageTitle>
+
+<h1>Index</h1>
+
+<p>
+    <a href="places/create">Create New</a>
+</p>
+
+<QuickGrid Class="table" Items="context.Places">
+    <PropertyColumn Property="place => place.Name" />
+    <PropertyColumn Property="place => place.Address" />
+    <PropertyColumn Property="place => place.Category" />
+    <PropertyColumn Property="place => place.GoogleUrl" />
+
+    <TemplateColumn Context="place">
+        <a href="@($"places/edit?id={place.Id}")">Edit</a> |
+        <a href="@($"places/details?id={place.Id}")">Details</a> |
+        <a href="@($"places/delete?id={place.Id}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+    private ApplicationDbContext context = default!;
+
+    protected override void OnInitialized()
+    {
+        context = DbFactory.CreateDbContext();
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+}

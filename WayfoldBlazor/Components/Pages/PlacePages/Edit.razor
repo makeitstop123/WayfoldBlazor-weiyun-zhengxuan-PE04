@@ -1,0 +1,108 @@
+@page "/places/edit"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit</PageTitle>
+
+<h1>Edit</h1>
+
+<h2>Place</h2>
+<hr />
+@if (Place is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="Place" OnValidSubmit="UpdatePlace" FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary role="alert"/>
+                <input type="hidden" name="Place.Id" value="@Place.Id" />
+                <div class="mb-3">
+                    <label for="name" class="form-label">Name:</label>
+                    <InputText id="name" @bind-Value="Place.Name" class="form-control" />
+                    <ValidationMessage For="() => Place.Name" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="address" class="form-label">Address:</label>
+                    <InputText id="address" @bind-Value="Place.Address" class="form-control" />
+                    <ValidationMessage For="() => Place.Address" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="category" class="form-label">Category:</label>
+                    <InputText id="category" @bind-Value="Place.Category" class="form-control" />
+                    <ValidationMessage For="() => Place.Category" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="googleurl" class="form-label">GoogleUrl:</label>
+                    <InputText id="googleurl" @bind-Value="Place.GoogleUrl" class="form-control" />
+                    <ValidationMessage For="() => Place.GoogleUrl" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div>
+    <a href="/places">Back to List</a>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    [SupplyParameterFromForm]
+    private Place? Place { get; set; }
+
+    [PersistentState]
+    public Place? PlaceState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        Place ??= PlaceState ??= await context.Places.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (Place is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    // To protect from overposting attacks, enable the specific properties you want to bind to.
+    // For more information, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
+    private async Task UpdatePlace()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Attach(Place!).State = EntityState.Modified;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (!PlaceExists(Place!.Id))
+            {
+                NavigationManager.NotFound();
+                return;
+            }
+            else
+            {
+                throw;
+            }
+        }
+
+        NavigationManager.NavigateTo("/places");
+    }
+
+    private bool PlaceExists(int id)
+    {
+        using var context = DbFactory.CreateDbContext();
+        return context.Places.Any(e => e.Id == id);
+    }
+}

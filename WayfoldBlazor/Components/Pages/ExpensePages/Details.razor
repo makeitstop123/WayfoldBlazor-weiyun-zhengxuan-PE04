@@ -1,0 +1,89 @@
+@page "/expenses/details"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+
+@* Lets us use ClaimTypes.NameIdentifier to look up the signed-in account's ID. *@
+@using System.Security.Claims
+
+@* Lets us use the [Authorize] attribute on this page. *@
+@using Microsoft.AspNetCore.Authorization
+
+@* Lets us use the AuthenticationStateProvider type below. *@
+@using Microsoft.AspNetCore.Components.Authorization
+
+@* Require the visitor to sign in before opening Expense Details. *@
+@attribute [Authorize]
+
+@* Give this page a service named AuthStateProvider so it can ask who is signed in. *@
+@inject AuthenticationStateProvider AuthStateProvider
+
+
+
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>Expense</h2>
+    <hr />
+    @if (expense is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">TripId</dt>
+            <dd class="col-sm-10">@expense.TripId</dd>
+            <dt class="col-sm-2">ItineraryItemId</dt>
+            <dd class="col-sm-10">@expense.ItineraryItemId</dd>
+            <dt class="col-sm-2">Amount</dt>
+            <dd class="col-sm-10">@expense.Amount</dd>
+            <dt class="col-sm-2">Category</dt>
+            <dd class="col-sm-10">@expense.Category</dd>
+        </dl>
+        <div>
+            <a href="@($"/expenses/edit?id={expense.Id}")">Edit</a> |
+            <a href="@($"/expenses")">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private Expense? expense;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        expense = null;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Load this expense only if its trip belongs to the signed-in user.
+        expense = await context.Expense
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == Id &&
+                context.Trip.Any(trip =>
+                    trip.Id == item.TripId && trip.UserId == userId));
+
+        if (expense is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+}

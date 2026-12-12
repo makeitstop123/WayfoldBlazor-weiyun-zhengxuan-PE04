@@ -1,0 +1,114 @@
+@page "/trips/delete"
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@* Require login before opening this page. *@
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Delete Trip</PageTitle>
+
+<h1>Delete Trip</h1>
+<hr />
+
+@if (trip is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <p>Are you sure you want to delete <strong>@trip.Title</strong>?</p>
+
+    <dl class="row">
+        <dt class="col-sm-2">UserId</dt>
+        <dd class="col-sm-10">@trip.UserId</dd>
+
+        <dt class="col-sm-2">Title</dt>
+        <dd class="col-sm-10">@trip.Title</dd>
+
+        <dt class="col-sm-2">Destination</dt>
+        <dd class="col-sm-10">@trip.Destination</dd>
+
+        <dt class="col-sm-2">StartDate</dt>
+        <dd class="col-sm-10">@trip.StartDate</dd>
+
+        <dt class="col-sm-2">EndDate</dt>
+        <dd class="col-sm-10">@trip.EndDate</dd>
+    </dl>
+
+    @* Clicking Delete runs the DeleteTrip method below. *@
+    <EditForm method="post" Model="trip" OnValidSubmit="DeleteTrip" FormName="delete" Enhance>
+        <button type="submit" class="btn btn-danger">Delete</button> |
+        <a href="/trips">Back to List</a>
+    </EditForm>
+}
+
+@code {
+    // The trip displayed on the confirmation page.
+    private Trip? trip;
+
+    // The account ID from the signed-in user's claim.
+    private string? currentUserId;
+
+    // The trip ID from the link, for example /trips/delete?id=1.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Read the same "userId" claim you used on the Details page.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Check 1: show the confirmation page only for the owner's trip.
+        trip = await context.Trip.FirstOrDefaultAsync(
+            t => t.Id == Id && t.UserId == currentUserId);
+
+        if (trip is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteTrip()
+    {
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Check 2: when Delete is pressed, look up the owner's trip again.
+        var tripToDelete = await context.Trip.FirstOrDefaultAsync(
+            t => t.Id == Id && t.UserId == currentUserId);
+
+        if (tripToDelete is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Remove the trip found by the ownership check.
+        context.Trip.Remove(tripToDelete);
+        await context.SaveChangesAsync();
+
+        NavigationManager.NavigateTo("/trips");
+    }
+}

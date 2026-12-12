@@ -1,0 +1,120 @@
+@page "/days/create"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Add Day</PageTitle>
+
+@if (selectedTrip is null)
+{
+    <p><em>Loading trip...</em></p>
+}
+else
+{
+    <h1>Add a day to @selectedTrip.Title</h1>
+    <hr />
+
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="Day" OnValidSubmit="AddDay"
+                      FormName="create" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                <div class="mb-3">
+                    <label for="daynumber" class="form-label">Day number</label>
+                    <InputNumber id="daynumber" @bind-Value="Day.DayNumber" class="form-control" />
+                    <ValidationMessage For="() => Day.DayNumber" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="daydate" class="form-label">Date</label>
+                    <InputDate id="daydate" @bind-Value="Day.DayDate" class="form-control" />
+                    <ValidationMessage For="() => Day.DayDate" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="notes" class="form-label">Notes</label>
+                    <InputText id="notes" @bind-Value="Day.Notes" class="form-control" />
+                    <ValidationMessage For="() => Day.Notes" class="text-danger" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Create</button>
+            </EditForm>
+        </div>
+    </div>
+
+    <a href="@($"/trips/details?id={TripId}")">Back to trip</a>
+}
+
+@code {
+    // Read the trip ID that the Add Day link put in the address.
+    [SupplyParameterFromQuery(Name = "tripId")]
+    private int TripId { get; set; }
+
+    // Holds the day number, date, and notes entered on the form.
+    [SupplyParameterFromForm]
+    private Day Day { get; set; } = default!;
+
+    private Trip? selectedTrip;
+    private string? currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Day ??= new();
+
+        // Read the same userId claim you used on Trip Details.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Show the form only when the signed-in user owns this trip.
+        using var context = DbFactory.CreateDbContext();
+        selectedTrip = await context.Trip.FirstOrDefaultAsync(
+            trip => trip.Id == TripId && trip.UserId == currentUserId);
+
+        if (selectedTrip is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task AddDay()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Check the trip owner again when the person presses Create.
+        if (string.IsNullOrEmpty(currentUserId) ||
+            !await context.Trip.AnyAsync(
+                trip => trip.Id == TripId && trip.UserId == currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // The link supplies TripId. The form supplies the other three values.
+        var newDay = new Day
+        {
+            TripId = TripId,
+            DayNumber = Day.DayNumber,
+            DayDate = Day.DayDate,
+            Notes = Day.Notes
+        };
+
+        context.Day.Add(newDay);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo($"/trips/details?id={TripId}");
+    }
+}

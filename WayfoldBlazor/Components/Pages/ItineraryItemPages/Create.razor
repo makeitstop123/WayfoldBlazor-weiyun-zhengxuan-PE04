@@ -1,0 +1,172 @@
+@page "/itineraryitems/create"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Add Activity</PageTitle>
+
+@if (selectedDay is null)
+{
+    <p><em>Loading day...</em></p>
+}
+else
+{
+    <h1>Add activity to Day @selectedDay.DayNumber</h1>
+    <p>@selectedDay.Notes</p>
+    <hr />
+
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post"
+                      action="@($"/itineraryitems/create?dayId={selectedDay.Id}")"
+                      Model="ItineraryItem"
+                      OnValidSubmit="AddItineraryItem"
+                      FormName="create"
+                      Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                <div class="mb-3">
+                    <label for="placeid" class="form-label">Place</label>
+
+                    <InputSelect id="placeid" @bind-Value="ItineraryItem.PlaceId" class="form-select">
+                        <option value="0">Choose a place</option>
+
+                        @foreach (var place in places)
+                        {
+                            @* Show the name on screen and use the ID when selected. *@
+                            <option value="@place.Id">@place.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => ItineraryItem.PlaceId" class="text-danger" />
+                    @if (placeError is not null)
+                    {   
+                        <p class="text-danger" role="alert">@placeError</p>
+                    }
+                </div>
+
+                @* Keep the time pickers you already tested. *@
+                <div class="mb-3">
+                    <label for="starttime" class="form-label">Start time</label>
+                    <InputDate id="starttime" Type="InputDateType.Time"
+                               @bind-Value="ItineraryItem.StartTime" class="form-control" />
+                    <ValidationMessage For="() => ItineraryItem.StartTime" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="endtime" class="form-label">End time</label>
+                    <InputDate id="endtime" Type="InputDateType.Time"
+                               @bind-Value="ItineraryItem.EndTime" class="form-control" />
+                    <ValidationMessage For="() => ItineraryItem.EndTime" class="text-danger" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <InputText id="description" @bind-Value="ItineraryItem.Description"
+                               class="form-control" />
+                    <ValidationMessage For="() => ItineraryItem.Description" class="text-danger" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Create</button>
+            </EditForm>
+        </div>
+    </div>
+
+    <a href="@($"/trips/details?id={selectedDay.TripId}")">Back to trip</a>
+}
+
+@code {
+    // Read the day ID from the link. For ?dayId=2, DayId becomes 2.
+    [SupplyParameterFromQuery(Name = "dayId")]
+    private int DayId { get; set; }
+
+    // Holds the place, times, and description entered on the form.
+    [SupplyParameterFromForm]
+    private ItineraryItem ItineraryItem { get; set; } = default!;
+
+    private Day? selectedDay;
+    // Holds the places the user can choose from.
+    private List<Place> places = new();
+
+    private string? currentUserId;
+    private string? placeError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ItineraryItem ??= new();
+
+        // Read the same userId claim you used on the Add Day page.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        using var context = DbFactory.CreateDbContext();
+        selectedDay = await FindMyDay(context);
+
+        if (selectedDay is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Load the saved places alphabetically for the dropdown.
+        places = await context.Places
+            .OrderBy(place => place.Name)
+            .ToListAsync();
+    }
+
+    // A Day has a TripId. Its Trip tells us who owns it.
+    // Use this lookup both when opening the form and when saving.
+    private async Task<Day?> FindMyDay(ApplicationDbContext context)
+    {
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return null;
+        }
+
+        return await context.Day.FirstOrDefaultAsync(day =>
+            day.Id == DayId &&
+            context.Trip.Any(trip =>
+                trip.Id == day.TripId && trip.UserId == currentUserId));
+    }
+
+    private async Task AddItineraryItem()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Check ownership again when the user presses Create.
+        var dayToUse = await FindMyDay(context);
+        if (dayToUse is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // The place ID must belong to a place that exists.
+        if (!await context.Places.AnyAsync(place => place.Id == ItineraryItem.PlaceId))
+        {
+         
+            placeError = "Choose a place from the list.";
+            return;
+        }
+
+        var activity = new ItineraryItem
+        {
+            DayId = dayToUse.Id,   // Comes from the day you clicked.
+            PlaceId = ItineraryItem.PlaceId,
+            StartTime = ItineraryItem.StartTime,
+            EndTime = ItineraryItem.EndTime,
+            Description = ItineraryItem.Description
+        };
+
+        context.ItineraryItem.Add(activity);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/itineraryitems");
+    }
+}

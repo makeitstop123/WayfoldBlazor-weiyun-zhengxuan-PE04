@@ -1,0 +1,76 @@
+@page "/days/details"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@* Require login and let the page read the signed-in user's ID. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>Day</h2>
+    <hr />
+    @if (day is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">TripId</dt>
+            <dd class="col-sm-10">@day.TripId</dd>
+            <dt class="col-sm-2">DayNumber</dt>
+            <dd class="col-sm-10">@day.DayNumber</dd>
+            <dt class="col-sm-2">DayDate</dt>
+            <dd class="col-sm-10">@day.DayDate</dd>
+            <dt class="col-sm-2">Notes</dt>
+            <dd class="col-sm-10">@day.Notes</dd>
+        </dl>
+        <div>
+            <a href="@($"/days/edit?id={day.Id}")">Edit</a> |
+            <a href="/days">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private Day? day;
+
+    // Read the day ID from the link, such as /days/details?id=2.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Look up the day again whenever the ID in the address changes.
+        day = null;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Match the day to its trip, then check who owns that trip.
+        day = await (
+            from savedDay in context.Day
+            join trip in context.Trip on savedDay.TripId equals trip.Id
+            where savedDay.Id == Id && trip.UserId == currentUserId
+            select savedDay
+        ).FirstOrDefaultAsync();
+
+        if (day is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+}

@@ -1,0 +1,60 @@
+@page "/trips"
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@* Let this page check which account is signed in. *@
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+
+
+<PageTitle>Index</PageTitle>
+
+<h1>Index</h1>
+
+<p>
+    <a href="trips/create">Create New</a>
+</p>
+
+@* Show only trips owned by the signed-in user. *@
+<QuickGrid Class="table"
+           Items="@(context.Trip.Where(trip => currentUserId != null && trip.UserId == currentUserId))">
+    <PropertyColumn Property="trip => trip.UserId" />
+    <PropertyColumn Property="trip => trip.Title" />
+    <PropertyColumn Property="trip => trip.Destination" />
+    <PropertyColumn Property="trip => trip.StartDate" />
+    <PropertyColumn Property="trip => trip.EndDate" />
+
+    <TemplateColumn Context="trip">
+        <a href="@($"trips/edit?id={trip.Id}")">Edit</a> |
+        <a href="@($"trips/details?id={trip.Id}")">Details</a> |
+        <a href="@($"trips/delete?id={trip.Id}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+
+    // Remember the ID of the person viewing this page.
+    private string? currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Read the same "userId" claim you used on the Create Trip page.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    }
+
+
+    private ApplicationDbContext context = default!;
+
+    protected override void OnInitialized()
+    {
+        context = DbFactory.CreateDbContext();
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+
+
+}

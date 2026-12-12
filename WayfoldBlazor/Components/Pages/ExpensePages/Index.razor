@@ -1,0 +1,93 @@
+@page "/expenses"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>My expenses</PageTitle>
+
+<h1>My expenses</h1>
+
+<p><a href="/trips">Choose a trip to add an expense</a></p>
+
+@if (expenses is null)
+{
+    <p>Loading expenses...</p>
+}
+else if (expenses.Count == 0)
+{
+    <p>No expenses saved for your trips yet.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Trip</th>
+                <th>Activity</th>
+                <th>Amount</th>
+                <th>Category</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in expenses)
+            {
+                <tr>
+                    <td>@row.TripTitle</td>
+                    <td>@row.ActivityLabel</td>
+                    <td>@row.Expense.Amount.ToString("0.00")</td>
+                    <td>@row.Expense.Category</td>
+                    <td>
+                        <a href="@($"/expenses/edit?id={row.Expense.Id}")">Edit</a> |
+                        <a href="@($"/expenses/details?id={row.Expense.Id}")">Details</a> |
+                        <a href="@($"/expenses/delete?id={row.Expense.Id}")">Delete</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private sealed record ExpenseRow(Expense Expense, string? TripTitle, string ActivityLabel);
+    private List<ExpenseRow>? expenses;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            expenses = new();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // An expense belongs to the account that owns its trip.
+        expenses = await (
+            from expense in context.Expense.AsNoTracking()
+            join trip in context.Trip on expense.TripId equals trip.Id
+            where trip.UserId == userId
+            orderby expense.Id
+            select new ExpenseRow(
+                expense,
+                trip.Title,
+                expense.ItineraryItemId == null
+                    ? "General trip expense"
+                    : (from activity in context.ItineraryItem
+                       join day in context.Day on activity.DayId equals day.Id
+                       where activity.Id == expense.ItineraryItemId && day.TripId == trip.Id
+                       select activity.Description).FirstOrDefault() ?? "Activity"
+            )
+        ).ToListAsync();
+    }
+}

@@ -1,0 +1,50 @@
+@page "/checklistitems/details"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>ChecklistItem</h2>
+    <hr />
+    @if (checklistitem is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">TripId</dt>
+            <dd class="col-sm-10">@checklistitem.TripId</dd>
+            <dt class="col-sm-2">Task</dt>
+            <dd class="col-sm-10">@checklistitem.Task</dd>
+            <dt class="col-sm-2">IsDone</dt>
+            <dd class="col-sm-10">@checklistitem.IsDone</dd>
+        </dl>
+        <div>
+            <a href="@($"/checklistitems/edit?id={checklistitem.Id}")">Edit</a> |
+            <a href="@($"/checklistitems")">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private ChecklistItem? checklistitem;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        checklistitem = await context.ChecklistItem.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (checklistitem is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+}

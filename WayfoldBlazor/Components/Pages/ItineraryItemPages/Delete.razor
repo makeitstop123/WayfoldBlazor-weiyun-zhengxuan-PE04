@@ -1,0 +1,109 @@
+@page "/itineraryitems/delete"
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Delete Activity</PageTitle>
+
+<h1>Delete Activity</h1>
+
+@if (itineraryitem is null)
+{
+    <p><em>Loading activity...</em></p>
+}
+else
+{
+    <p>Are you sure you want to delete this activity?</p>
+
+    <dl class="row">
+        <dt class="col-sm-2">DayId</dt>
+        <dd class="col-sm-10">@itineraryitem.DayId</dd>
+
+        <dt class="col-sm-2">PlaceId</dt>
+        <dd class="col-sm-10">@itineraryitem.PlaceId</dd>
+
+        <dt class="col-sm-2">Start time</dt>
+        <dd class="col-sm-10">@itineraryitem.StartTime</dd>
+
+        <dt class="col-sm-2">End time</dt>
+        <dd class="col-sm-10">@itineraryitem.EndTime</dd>
+
+        <dt class="col-sm-2">Description</dt>
+        <dd class="col-sm-10">@itineraryitem.Description</dd>
+    </dl>
+
+    @* Pressing Delete runs the method below. *@
+    <EditForm method="post" Model="itineraryitem" OnValidSubmit="DeleteItineraryItem"
+              FormName="delete" Enhance>
+        <button type="submit" class="btn btn-danger">Delete</button> |
+        <a href="/itineraryitems">Back to List</a>
+    </EditForm>
+}
+
+@code {
+    private ItineraryItem? itineraryitem;
+
+    // Read the activity ID from the address, for example ?id=3.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // Both opening the page and pressing Delete use this same lookup.
+    private async Task<ItineraryItem?> FindMyActivity(ApplicationDbContext context)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return null;
+        }
+
+        // Follow the activity to its day, then to the trip that owns that day.
+        return await (
+            from activity in context.ItineraryItem
+            join day in context.Day on activity.DayId equals day.Id
+            join trip in context.Trip on day.TripId equals trip.Id
+            where activity.Id == Id && trip.UserId == currentUserId
+            select activity
+        ).FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Check ownership before showing any activity details.
+        itineraryitem = null;
+        using var context = DbFactory.CreateDbContext();
+        itineraryitem = await FindMyActivity(context);
+
+        if (itineraryitem is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteItineraryItem()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Check again when Delete is pressed.
+        var activityToDelete = await FindMyActivity(context);
+
+        if (activityToDelete is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        context.ItineraryItem.Remove(activityToDelete);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/itineraryitems");
+    }
+}

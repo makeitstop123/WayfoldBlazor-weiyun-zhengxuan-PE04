@@ -1,0 +1,146 @@
+@page "/trips/details"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>Trip</h2>
+    <hr />
+
+    @if (trip is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else
+    {
+        <dl class="row">
+            <dt class="col-sm-2">UserId</dt>
+            <dd class="col-sm-10">@trip.UserId</dd>
+
+            <dt class="col-sm-2">Title</dt>
+            <dd class="col-sm-10">@trip.Title</dd>
+
+            <dt class="col-sm-2">Destination</dt>
+            <dd class="col-sm-10">@trip.Destination</dd>
+
+            <dt class="col-sm-2">StartDate</dt>
+            <dd class="col-sm-10">@trip.StartDate</dd>
+
+            <dt class="col-sm-2">EndDate</dt>
+            <dd class="col-sm-10">@trip.EndDate</dd>
+        </dl>
+
+        <h3>Days</h3>
+
+        @if (tripDays.Count == 0)
+        {
+            <p>No days added yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var day in tripDays)
+                {
+                    <li>
+                        Day @day.DayNumber — @day.DayDate — @day.Notes
+                        <a href="@($"/itineraryitems/create?dayId={day.Id}")">Add Activity</a>
+
+                        @* Show the activities saved for this particular day. *@
+                        <ul>
+                            @foreach (var activity in activities.Where(a => a.DayId == day.Id))
+                            {
+                                <li>
+                                    @activity.StartTime – @activity.EndTime — @activity.Description
+                                </li>
+                            }
+                        </ul>
+                    </li>
+                }
+            </ul>
+        }
+
+        <div>
+            <a href="@($"/days/create?tripId={trip.Id}")">Add Day</a> |
+            <a href="@($"/checklistitems/create?tripId={trip.Id}")">Add checklist item</a> |
+            <a href="@($"/expenses/create?tripId={trip.Id}")">Add expense</a> |
+            <a href="@($"/trips/edit?id={trip.Id}")">Edit</a> |
+            <a href="/trips">Back to List</a>
+        </div>
+
+        <h3>Checklist</h3>
+
+        @if (checklistItems.Count == 0)
+        {
+            <p>No checklist items added yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var item in checklistItems)
+                {
+                    <li>@item.Task — @(item.IsDone ? "Completed" : "Incomplete")</li>
+                }
+            </ul>
+        }
+    }
+</div>
+
+@code {
+    private Trip? trip;
+    private List<Day> tripDays = new();
+    private List<ItineraryItem> activities = new();
+    private List<ChecklistItem> checklistItems = new();
+
+    // Read the trip ID from the page URL.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Open the trip only if it belongs to the signed-in user.
+        trip = await context.Trip.FirstOrDefaultAsync(
+            t => t.Id == Id && t.UserId == currentUserId);
+
+        if (trip is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        tripDays = await context.Day
+            .Where(day => day.TripId == trip.Id)
+            .OrderBy(day => day.DayNumber)
+            .ToListAsync();
+
+        // Load activities whose day belongs to this trip.
+        activities = await context.ItineraryItem
+            .Where(activity => context.Day.Any(day =>
+                day.Id == activity.DayId && day.TripId == trip.Id))
+            .OrderBy(activity => activity.StartTime)
+            .ThenBy(activity => activity.Id)
+            .ToListAsync();
+
+        checklistItems = await context.Set<ChecklistItem>()
+            .Where(item => item.TripId == trip.Id)
+            .OrderBy(item => item.Id)
+            .ToListAsync();
+    }
+}

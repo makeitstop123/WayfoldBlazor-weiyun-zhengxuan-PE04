@@ -1,0 +1,61 @@
+@page "/places/create"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Create</PageTitle>
+
+<h1>Create</h1>
+
+<h2>Place</h2>
+<hr />
+<div class="row">
+    <div class="col-md-4">
+        <EditForm method="post" Model="Place" OnValidSubmit="AddPlace" FormName="create" Enhance>
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert"/>
+            <div class="mb-3">
+                <label for="name" class="form-label">Name:</label> 
+                <InputText id="name" @bind-Value="Place.Name" class="form-control" /> 
+                <ValidationMessage For="() => Place.Name" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="address" class="form-label">Address:</label> 
+                <InputText id="address" @bind-Value="Place.Address" class="form-control" /> 
+                <ValidationMessage For="() => Place.Address" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="category" class="form-label">Category:</label> 
+                <InputText id="category" @bind-Value="Place.Category" class="form-control" /> 
+                <ValidationMessage For="() => Place.Category" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="googleurl" class="form-label">GoogleUrl:</label> 
+                <InputText id="googleurl" @bind-Value="Place.GoogleUrl" class="form-control" /> 
+                <ValidationMessage For="() => Place.GoogleUrl" class="text-danger" /> 
+            </div>        
+            <button type="submit" class="btn btn-primary">Create</button>
+        </EditForm>
+    </div>
+</div>
+
+<div>
+    <a href="/places">Back to List</a>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private Place Place { get; set; } = default!;
+
+    protected override void OnInitialized() => Place ??= new();
+
+    // To protect from overposting attacks, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
+    private async Task AddPlace()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Places.Add(Place);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/places");
+    }
+}

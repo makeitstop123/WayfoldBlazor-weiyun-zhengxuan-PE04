@@ -1,0 +1,158 @@
+@page "/expenses/create"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@attribute [Authorize]
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Add expense</PageTitle>
+
+@if (TripId is null)
+{
+    <h1>Add expense</h1>
+    <p>Open a trip and choose Add expense.</p>
+    <a href="/trips">Choose a trip</a>
+}
+else if (trip is null)
+{
+    <p>Loading trip...</p>
+}
+else
+{
+    <h1>Add expense to @trip.Title</h1>
+
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post"
+                      action="@($"/expenses/create?tripId={trip.Id}")"
+                      Model="Expense"
+                      OnValidSubmit="AddExpense"
+                      FormName="create"
+                      Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+
+                <div class="mb-3">
+                    <label for="amount" class="form-label">Amount</label>
+                    <InputNumber id="amount" @bind-Value="Expense.Amount"
+                                 class="form-control" />
+                    <ValidationMessage For="() => Expense.Amount" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="category" class="form-label">Category</label>
+                    <InputText id="category" @bind-Value="Expense.Category"
+                               class="form-control" />
+                    <ValidationMessage For="() => Expense.Category" />
+                </div>
+
+                <div class="mb-3">
+                    <label for="activity" class="form-label">Activity (optional)</label>
+                    <InputSelect id="activity" @bind-Value="Expense.ItineraryItemId"
+                                 class="form-select">
+                        <option value="">General trip expense</option>
+                        @foreach (var activity in activities)
+                        {
+                            <option value="@activity.Id">@activity.Description</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                @if (saveError is not null)
+                {
+                    <p class="text-danger" role="alert">@saveError</p>
+                }
+
+                <button type="submit" class="btn btn-primary">Create</button>
+            </EditForm>
+        </div>
+    </div>
+
+    <a href="@($"/trips/details?id={trip.Id}")">Back to trip</a>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "tripId")]
+    private int? TripId { get; set; }
+
+    [SupplyParameterFromForm]
+    private Expense Expense { get; set; } = default!;
+
+    private Trip? trip;
+    private List<ItineraryItem> activities = new();
+    private string? saveError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Expense ??= new();
+
+        if (TripId is null)
+        {
+            return;
+        }
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // This lookup also runs when the form is submitted.
+        trip = await context.Trip.FirstOrDefaultAsync(
+            t => t.Id == TripId && t.UserId == userId);
+
+        if (trip is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        // Offer only activities scheduled on days belonging to this trip.
+        activities = await context.ItineraryItem
+            .Where(item => context.Day.Any(day =>
+                day.Id == item.DayId && day.TripId == trip.Id))
+            .OrderBy(item => item.Description)
+            .ToListAsync();
+    }
+
+    private async Task AddExpense()
+    {
+        if (trip is null)
+        {
+            return;
+        }
+
+        if (Expense.ItineraryItemId is int activityId &&
+            !activities.Any(item => item.Id == activityId))
+        {
+            saveError = "Choose an activity from this trip.";
+            return;
+        }
+
+        // Take the trip ID from the verified trip and copy the form values.
+        var newExpense = new Expense
+        {
+            TripId = trip.Id,
+            ItineraryItemId = Expense.ItineraryItemId,
+            Amount = Expense.Amount,
+            Category = Expense.Category
+        };
+
+        using var context = DbFactory.CreateDbContext();
+        context.Expense.Add(newExpense);
+        await context.SaveChangesAsync();
+
+        NavigationManager.NavigateTo("/expenses");
+    }
+}

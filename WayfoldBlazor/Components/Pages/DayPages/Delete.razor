@@ -1,0 +1,102 @@
+@page "/days/delete"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Delete Day</PageTitle>
+
+<h1>Delete Day</h1>
+
+@if (day is null)
+{
+    <p><em>Loading day...</em></p>
+}
+else
+{
+    <p>Are you sure you want to delete Day @day.DayNumber?</p>
+
+    <dl class="row">
+        <dt class="col-sm-2">Trip ID</dt>
+        <dd class="col-sm-10">@day.TripId</dd>
+
+        <dt class="col-sm-2">Day number</dt>
+        <dd class="col-sm-10">@day.DayNumber</dd>
+
+        <dt class="col-sm-2">Date</dt>
+        <dd class="col-sm-10">@day.DayDate</dd>
+
+        <dt class="col-sm-2">Notes</dt>
+        <dd class="col-sm-10">@day.Notes</dd>
+    </dl>
+
+    @* The red button calls DeleteDay. *@
+    <EditForm method="post" Model="day" OnValidSubmit="DeleteDay"
+              FormName="delete" Enhance>
+        <button type="submit" class="btn btn-danger">Delete</button> |
+        <a href="/days">Back to List</a>
+    </EditForm>
+}
+
+@code {
+    private Day? day;
+
+    // Read the day ID from the address, for example /days/delete?id=1.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    // Find the requested day only if its trip belongs to the signed-in user.
+    private async Task<Day?> FindMyDay(ApplicationDbContext context)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return null;
+        }
+
+        return await (
+            from savedDay in context.Day
+            join trip in context.Trip on savedDay.TripId equals trip.Id
+            where savedDay.Id == Id && trip.UserId == currentUserId
+            select savedDay
+        ).FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Check ownership before showing the confirmation page.
+        day = null;
+        using var context = DbFactory.CreateDbContext();
+        day = await FindMyDay(context);
+
+        if (day is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteDay()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Check ownership again when the user presses Delete.
+        var dayToDelete = await FindMyDay(context);
+        if (dayToDelete is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        context.Day.Remove(dayToDelete);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/days");
+    }
+}

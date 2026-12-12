@@ -1,0 +1,80 @@
+@page "/itineraryitems/details"
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@* Require login and let this page read the signed-in user's ID. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+
+
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>ItineraryItem</h2>
+    <hr />
+    @if (itineraryitem is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">DayId</dt>
+            <dd class="col-sm-10">@itineraryitem.DayId</dd>
+            <dt class="col-sm-2">PlaceId</dt>
+            <dd class="col-sm-10">@itineraryitem.PlaceId</dd>
+            <dt class="col-sm-2">StartTime</dt>
+            <dd class="col-sm-10">@itineraryitem.StartTime</dd>
+            <dt class="col-sm-2">EndTime</dt>
+            <dd class="col-sm-10">@itineraryitem.EndTime</dd>
+            <dt class="col-sm-2">Description</dt>
+            <dd class="col-sm-10">@itineraryitem.Description</dd>
+        </dl>
+        <div>
+            <a href="@($"/itineraryitems/edit?id={itineraryitem.Id}")">Edit</a> |
+            <a href="@($"/itineraryitems")">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private ItineraryItem? itineraryitem;
+
+    // Read the activity ID from the link, such as /itineraryitems/details?id=2.
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Run the check whenever the activity ID in the address changes.
+        itineraryitem = null;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Find the activity from the link and check the owner of its trip.
+        itineraryitem = await (
+            from activity in context.ItineraryItem
+            join day in context.Day on activity.DayId equals day.Id
+            join trip in context.Trip on day.TripId equals trip.Id
+            where activity.Id == Id && trip.UserId == currentUserId
+            select activity
+        ).FirstOrDefaultAsync();
+
+        if (itineraryitem is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+}

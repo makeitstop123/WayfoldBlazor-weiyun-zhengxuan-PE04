@@ -1,0 +1,60 @@
+@page "/itineraryitems"
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@* Require login and let this page read the signed-in user's ID. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+
+
+
+<PageTitle>Index</PageTitle>
+
+<h1>Index</h1>
+
+<p>
+    <a href="itineraryitems/create">Create New</a>
+</p>
+
+<QuickGrid Class="table" Items="MyActivities">
+    <PropertyColumn Property="itineraryitem => itineraryitem.DayId" />
+    <PropertyColumn Property="itineraryitem => itineraryitem.PlaceId" />
+    <PropertyColumn Property="itineraryitem => itineraryitem.StartTime" />
+    <PropertyColumn Property="itineraryitem => itineraryitem.EndTime" />
+    <PropertyColumn Property="itineraryitem => itineraryitem.Description" />
+
+    <TemplateColumn Context="itineraryitem">
+        <a href="@($"itineraryitems/edit?id={itineraryitem.Id}")">Edit</a> |
+        <a href="@($"itineraryitems/details?id={itineraryitem.Id}")">Details</a> |
+        <a href="@($"itineraryitems/delete?id={itineraryitem.Id}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+    private ApplicationDbContext context = default!;
+    private string? currentUserId;
+
+    // Match each activity to its day, then match that day to its trip.
+    // Keep the activity only when the signed-in user owns that trip.
+    private IQueryable<ItineraryItem> MyActivities =>
+        from activity in context.ItineraryItem
+        join day in context.Day on activity.DayId equals day.Id
+        join trip in context.Trip on day.TripId equals trip.Id
+        where currentUserId != null && trip.UserId == currentUserId
+        select activity;
+
+    protected override async Task OnInitializedAsync()
+    {
+        context = DbFactory.CreateDbContext();
+
+        // Read the same account ID you used on My Trips.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+}

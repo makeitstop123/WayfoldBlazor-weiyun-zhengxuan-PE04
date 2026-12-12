@@ -1,0 +1,57 @@
+@page "/days"
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.EntityFrameworkCore
+@using Wayfold.Domain
+@using WayfoldBlazor.Data
+
+@attribute [Authorize]
+@implements IAsyncDisposable
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>My Trip Days</PageTitle>
+
+<h1>My Trip Days</h1>
+
+@* The Add Day form gets its trip ID from the selected trip's Details page. *@
+<p><a href="/trips">Choose a trip to add a day</a></p>
+
+<QuickGrid Class="table" Items="MyDays">
+    <PropertyColumn Property="day => day.TripId" />
+    <PropertyColumn Property="day => day.DayNumber" />
+    <PropertyColumn Property="day => day.DayDate" />
+    <PropertyColumn Property="day => day.Notes" />
+
+    <TemplateColumn Context="day">
+        <a href="@($"/days/edit?id={day.Id}")">Edit</a> |
+        <a href="@($"/days/details?id={day.Id}")">Details</a> |
+        <a href="@($"/days/delete?id={day.Id}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+    private ApplicationDbContext context = default!;
+    private string? currentUserId;
+
+    // Match each day to its trip, then check who owns that trip.
+    private IQueryable<Day> MyDays =>
+        from day in context.Day
+        join trip in context.Trip on day.TripId equals trip.Id
+        where currentUserId != null && trip.UserId == currentUserId
+        orderby day.TripId, day.DayNumber
+        select day;
+
+    protected override async Task OnInitializedAsync()
+    {
+        context = DbFactory.CreateDbContext();
+
+        // Read the same account ID you used on My Trips.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+}
