@@ -1,39 +1,83 @@
 @page "/checklistitems"
-@using Microsoft.AspNetCore.Components.QuickGrid
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Wayfold.Domain
 @using WayfoldBlazor.Data
-@implements IAsyncDisposable
-@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
-@inject NavigationManager NavigationManager
 
-<PageTitle>Index</PageTitle>
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
 
-<h1>Index</h1>
+<PageTitle>My checklist</PageTitle>
 
-<p>
-    <a href="checklistitems/create">Create New</a>
-</p>
+<h1>My checklist</h1>
 
-<QuickGrid Class="table" Items="context.ChecklistItem">
-    <PropertyColumn Property="checklistitem => checklistitem.TripId" />
-    <PropertyColumn Property="checklistitem => checklistitem.Task" />
-    <PropertyColumn Property="checklistitem => checklistitem.IsDone" />
+<p><a href="/trips">Choose a trip to add a checklist item</a></p>
 
-    <TemplateColumn Context="checklistitem">
-        <a href="@($"checklistitems/edit?id={checklistitem.Id}")">Edit</a> |
-        <a href="@($"checklistitems/details?id={checklistitem.Id}")">Details</a> |
-        <a href="@($"checklistitems/delete?id={checklistitem.Id}")">Delete</a>
-    </TemplateColumn>
-</QuickGrid>
+@if (items is null)
+{
+    <p>Loading checklist...</p>
+}
+else if (items.Count == 0)
+{
+    <p>You have no checklist items yet.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Trip</th>
+                <th>Task</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in items)
+            {
+                <tr>
+                    <td>@item.TripTitle</td>
+                    <td>@item.Task</td>
+                    <td>@(item.IsDone ? "Completed" : "Incomplete")</td>
+                    <td>
+                        <a href="@($"/checklistitems/edit?id={item.Id}")">Edit</a> |
+                        <a href="@($"/checklistitems/details?id={item.Id}")">Details</a> |
+                        <a href="@($"/checklistitems/delete?id={item.Id}")">Delete</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
 
 @code {
-    private ApplicationDbContext context = default!;
+    // One row on this page. The ID is used to build the action links.
+    private sealed record ChecklistRow(int Id, string? TripTitle, string? Task, bool IsDone);
 
-    protected override void OnInitialized()
+    private List<ChecklistRow>? items;
+
+    protected override async Task OnInitializedAsync()
     {
-        context = DbFactory.CreateDbContext();
-    }
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+        if (string.IsNullOrEmpty(userId))
+        {
+            items = new();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Each item has a TripId. Its parent trip tells us who owns it.
+        items = await (
+            from item in context.ChecklistItem
+            join trip in context.Trip on item.TripId equals trip.Id
+            where trip.UserId == userId
+            orderby trip.Title, item.Id
+            select new ChecklistRow(item.Id, trip.Title, item.Task, item.IsDone)
+        ).ToListAsync();
+    }
 }

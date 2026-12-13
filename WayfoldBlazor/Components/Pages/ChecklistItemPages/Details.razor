@@ -4,6 +4,11 @@
 @inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
 @inject NavigationManager NavigationManager
 
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject AuthenticationStateProvider AuthStateProvider
+
 <PageTitle>Details</PageTitle>
 
 <h1>Details</h1>
@@ -34,13 +39,33 @@
 @code {
     private ChecklistItem? checklistitem;
 
+    // The Details link supplies the checklist item's ID.
     [SupplyParameterFromQuery]
     private int Id { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
+        checklistitem = null;
+
+        // Get the ID of the account currently signed in.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
         using var context = DbFactory.CreateDbContext();
-        checklistitem = await context.ChecklistItem.FirstOrDefaultAsync(m => m.Id == Id);
+
+        // Find the task only when its parent trip belongs to this account.
+        checklistitem = await context.ChecklistItem
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == Id &&
+                context.Trip.Any(trip =>
+                    trip.Id == item.TripId && trip.UserId == userId));
 
         if (checklistitem is null)
         {

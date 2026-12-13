@@ -1,63 +1,104 @@
 @page "/checklistitems/delete"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Wayfold.Domain
-@inject IDbContextFactory<WayfoldBlazor.Data.ApplicationDbContext> DbFactory
+@using WayfoldBlazor.Data
+
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavigationManager
 
-<PageTitle>Delete</PageTitle>
+<PageTitle>Delete checklist item</PageTitle>
 
-<h1>Delete</h1>
+<h1>Delete checklist item</h1>
 
-<p>Are you sure you want to delete this?</p>
-<div>
-    <h2>ChecklistItem</h2>
-    <hr />
-    @if (checklistitem is null)
-    {
-        <p><em>Loading...</em></p>
-    }
-    else {
-        <dl class="row">
-            <dt class="col-sm-2">TripId</dt>
-            <dd class="col-sm-10">@checklistitem.TripId</dd>
-        </dl>
-        <dl class="row">
-            <dt class="col-sm-2">Task</dt>
-            <dd class="col-sm-10">@checklistitem.Task</dd>
-        </dl>
-        <dl class="row">
-            <dt class="col-sm-2">IsDone</dt>
-            <dd class="col-sm-10">@checklistitem.IsDone</dd>
-        </dl>
-        <EditForm method="post" Model="checklistitem" OnValidSubmit="DeleteChecklistItem" FormName="delete" Enhance>
-            <button type="submit" class="btn btn-danger" disabled="@(checklistitem is null)">Delete</button> |
-            <a href="/checklistitems">Back to List</a>
-        </EditForm>
-    }
-</div>
+@if (item is not null)
+{
+    <p>Delete <strong>@item.Task</strong> from <strong>@tripTitle</strong>?</p>
+
+    <EditForm method="post" Model="item" OnValidSubmit="DeleteItem"
+              FormName="deleteChecklistItem" Enhance>
+        <button type="submit" class="btn btn-danger">Delete task</button>
+        <a href="/checklistitems" class="ms-2">Cancel</a>
+    </EditForm>
+}
 
 @code {
-    private ChecklistItem? checklistitem;
-
+    // The Delete link supplies the ID of the task the user clicked.
     [SupplyParameterFromQuery]
     private int Id { get; set; }
 
-    protected override async Task OnInitializedAsync()
-    {
-        using var context = DbFactory.CreateDbContext();
-        checklistitem = await context.ChecklistItem.FirstOrDefaultAsync(m => m.Id == Id);
+    private ChecklistItem? item;
+    private string? tripTitle;
 
-        if (checklistitem is null)
-        {
-            NavigationManager.NotFound();
-        }
+    private async Task<string?> GetUserId()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
     }
 
-    private async Task DeleteChecklistItem()
+    // Both displaying and deleting use the same ownership rule.
+    private IQueryable<ChecklistItem> MyItem(ApplicationDbContext context, string userId)
     {
+        return context.ChecklistItem.Where(task =>
+            task.Id == Id &&
+            context.Trip.Any(trip =>
+                trip.Id == task.TripId && trip.UserId == userId));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        item = null;
+        tripTitle = null;
+
+        var userId = await GetUserId();
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
         using var context = DbFactory.CreateDbContext();
-        context.ChecklistItem.Remove(checklistitem!);
-        await context.SaveChangesAsync();
+
+        // Load the task and trip name together for the confirmation message.
+        var result = await (
+            from task in MyItem(context, userId).AsNoTracking()
+            join trip in context.Trip on task.TripId equals trip.Id
+            select new { Item = task, TripTitle = trip.Title }
+        ).FirstOrDefaultAsync();
+
+        if (result is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        item = result.Item;
+        tripTitle = result.TripTitle;
+    }
+
+    private async Task DeleteItem()
+    {
+        var userId = await GetUserId();
+        if (string.IsNullOrEmpty(userId))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        // SQL checks the task ID and trip owner when the user confirms.
+        var rowsDeleted = await MyItem(context, userId).ExecuteDeleteAsync();
+
+        if (rowsDeleted == 0)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
         NavigationManager.NavigateTo("/checklistitems");
     }
 }

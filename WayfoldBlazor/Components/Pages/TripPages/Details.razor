@@ -67,8 +67,10 @@
         }
 
         <div>
+
             <a href="@($"/days/create?tripId={trip.Id}")">Add Day</a> |
             <a href="@($"/checklistitems/create?tripId={trip.Id}")">Add checklist item</a> |
+            <a href="/checklistitems">My checklist</a> |
             <a href="@($"/expenses/create?tripId={trip.Id}")">Add expense</a> |
             <a href="@($"/trips/edit?id={trip.Id}")">Edit</a> |
             <a href="/trips">Back to List</a>
